@@ -1,0 +1,99 @@
+name: "HSP Protocol - AI Compliance Check"
+description: "Scan your AI codebase for EU AI Act compliance using HSP Protocol"
+author: "HSP Protocol <support@hsp-protocol.com>"
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  api-key:
+    description: "HSP Protocol API Key"
+    required: false
+    default: ""
+  scan-path:
+    description: "Path to scan for AI code"
+    required: false
+    default: "."
+  risk-threshold:
+    description: "Fail if risk score exceeds this threshold (0-100)"
+    required: false
+    default: "70"
+  generate-report:
+    description: "Generate compliance report"
+    required: false
+    default: "true"
+  fail-on-high-risk:
+    description: "Fail the action if high-risk issues are found"
+    required: false
+    default: "true"
+
+outputs:
+  risk-score:
+    description: "Overall risk score (0-100)"
+  risk-level:
+    description: "Risk level (LOW/MEDIUM/HIGH/CRITICAL)"
+  issues-found:
+    description: "Number of compliance issues found"
+  report-url:
+    description: "URL to the generated compliance report"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
+
+    - name: Install HSP Protocol
+      shell: bash
+      run: pip install hsp-protocol
+
+    - name: Run Compliance Scan
+      shell: bash
+      env:
+        HSP_API_KEY: ${{ inputs.api-key }}
+        SCAN_PATH: ${{ inputs.scan-path }}
+        RISK_THRESHOLD: ${{ inputs.risk-threshold }}
+      run: |
+        echo "🛡️ HSP Protocol - AI Compliance Scan"
+        echo "======================================"
+        echo ""
+        echo "Scanning: $SCAN_PATH"
+        echo "Risk Threshold: $RISK_THRESHOLD"
+        echo ""
+        hsp scan "$SCAN_PATH" --output report.json --threshold "$RISK_THRESHOLD" || true
+        if [ -f report.json ]; then
+          RISK_SCORE=$(jq -r ".risk_score // 0" report.json)
+          RISK_LEVEL=$(jq -r ".risk_level // \"UNKNOWN\"" report.json)
+          ISSUES=$(jq -r ".issues | length // 0" report.json)
+          echo "risk-score=$RISK_SCORE" >> $GITHUB_OUTPUT
+          echo "risk-level=$RISK_LEVEL" >> $GITHUB_OUTPUT
+          echo "issues-found=$ISSUES" >> $GITHUB_OUTPUT
+          echo ""
+          echo "📊 Results:"
+          echo "  Risk Score: $RISK_SCORE/100"
+          echo "  Risk Level: $RISK_LEVEL"
+          echo "  Issues Found: $ISSUES"
+          if [ "$RISK_SCORE" -gt "$RISK_THRESHOLD" ] && [ "${{ inputs.fail-on-high-risk }}" == "true" ]; then
+            echo ""
+            echo "❌ FAILED: Risk score ($RISK_SCORE) exceeds threshold ($RISK_THRESHOLD)"
+            exit 1
+          fi
+        fi
+
+    - name: Generate Report
+      if: inputs.generate-report == 'true'
+      shell: bash
+      run: |
+        if [ -f report.json ]; then
+          echo "## 🛡️ HSP Protocol Compliance Report" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Metric | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|--------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Risk Score | $(jq -r ".risk_score // 0" report.json)/100 |" >> $GITHUB_STEP_SUMMARY
+          echo "| Risk Level | $(jq -r ".risk_level // \"N/A\"" report.json) |" >> $GITHUB_STEP_SUMMARY
+          echo "| Issues | $(jq -r ".issues | length // 0" report.json) |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Patent:** PCT/US26/11908" >> $GITHUB_STEP_SUMMARY
+        fi
